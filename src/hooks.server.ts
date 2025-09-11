@@ -49,12 +49,6 @@ export const { handle } = SvelteKitAuth({
           user.hashedPassword
         );
         if (isPasswordCorrect) {
-          // Check if the user's email is verified
-          if (!user.emailVerified) {
-            console.log('Login attempt with unverified email:', user.email);
-            return null; // Reject login for unverified users
-          }
-          
           // IMPORTANT: Return the full user object here for the callbacks
           return user;
         }
