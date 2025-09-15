@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
+  import { goto } from '$app/navigation';
   import SimpleChatContainer from '$lib/components/SimpleChatContainer.svelte';
-  import type { Message } from 'ai';
-  
   let chatContainer: HTMLDivElement;
+  let isLoading = true;
   
   // Initialize with a welcome message
-  const initialMessages: Message[] = [
+  const initialMessages: any[] = [
     {
-      id: 'welcome',
+      id: crypto.randomUUID(), // Use crypto.randomUUID() for unique ID
       role: 'assistant',
       content: `Hello! I'm your AI assistant for the authentication platform. I can help you with:
 
@@ -25,6 +25,12 @@ What would you like to know? Feel free to ask me anything! 🚀`
   onMount(() => {
     // Set page title
     document.title = 'AI Chat - Auth App';
+    
+    // This page should redirect to a specific session
+    // The server-side load function handles this, but we show a loading state
+    setTimeout(() => {
+      isLoading = false;
+    }, 1000);
   });
 </script>
 
@@ -88,9 +94,19 @@ What would you like to know? Feel free to ask me anything! 🚀`
   
   <!-- Chat Container -->
   <div class="max-w-7xl mx-auto h-[calc(100vh-80px)]">
-    <div bind:this={chatContainer} class="h-full">
-      <SimpleChatContainer {initialMessages} showSessionManager={true} />
-    </div>
+    {#if isLoading}
+      <div class="h-full flex items-center justify-center">
+        <div class="text-center">
+          <div class="w-16 h-16 border-4 border-purple-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <h2 class="text-xl font-semibold text-white mb-2">Loading Chat Session</h2>
+          <p class="text-gray-400">Setting up your AI assistant...</p>
+        </div>
+      </div>
+    {:else}
+      <div bind:this={chatContainer} class="h-full">
+        <SimpleChatContainer {initialMessages} showSessionManager={true} />
+      </div>
+    {/if}
   </div>
   
   <!-- Footer Info -->

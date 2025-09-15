@@ -1,0 +1,86 @@
+
+Assignment 3: RAG Backend with
+pgvector + Production UI
+Due Date: Monday 1st September
+Presentation: Required at completion
+1 Project Overview
+Extend your Assignment 2 app by adding a Retrieval-Augmented Generation (RAG)
+backend using pgvector. Replace the plain Postgres image in docker-compose with
+a pgvector-enabled Postgres image and integrate retrieval into your AI chat. A Python
+backend must be used for the embedding API. Focus on a clean, polished UI. 
+3 Required Features
+3.1 õRAG Backend with pgvector
+•Docker: Use a pgvector-enabled Postgres image. No plain Postgres image.
+•Schema: Tables for documents, chunks, and embeddings with basic metadata.
+•Ingestion: Support text files by default. Parse, chunk, embed, and store in pgvector.
+•Retrieval: Query embeddings from pgvector and pass context into the AI chat.
+3.2 3Python Embedding Service (Required)
+•Build a simple Python microservice that generates embeddings.
+•Must be containerized with a Dockerfile.
+•Should integrate cleanly with the main app via an environment variable (EMBEDDING API URL).
+1
+3.3 ÜAI Chat Integration
+•Context-aware chat: Messages must incorporate retrieved context snippets.
+•Citations: Show which document/chunk informed the answer.
+•Markdown rendering: Support rich text and code fences.
+•Syntax highlighting: Highlight code blocks (e.g., with shiki, prism, or highlight.js).
+3.4 =Features from Assignment 2 Extensions (now Required)
+•Streaming responses in the chat UI.
+•Database storage of chats & history.
+•Tree-structured chat history: Forking must work the same way as GPT:
+– Edit a previous user message → create a new branch from that message.
+– Regenerate a previous AI message → create a new branch from that AI turn.
+– Persist parent/child relations so each edit/regenerate produces a distinct branch without
+overwriting the original path.
+– The UI should let users see and switch between branches (e.g., a tree or timeline-with-
+branches view).
+3.5  Auth & Platform (still required)
+•Auth.js (email+password) with database sessions.
+•RBAC: Admin dashboard.
+•OAuth: Google & GitHub.
+•Email flows: Verification + password reset.
+•AI: Vercel AI SDK with Gemini API key.
+4 f UI/UX Requirements
+•Clean design: Tailwind with consistent spacing and good contrast.
+•Chat polish: Message bubbles, timestamps, streaming cursor, regenerate, copy-to-clipboard.
+•History panel: Tree view of threads and forks; search/filter.
+•Markdown + syntax highlighting in chat messages.
+•Accessibility: Keyboard navigable; labels for inputs; focus outlines.
+5 Extension
+•PDF file support for ingestion (in addition to text files).
+2
+6 Source Control & Workflow (Required)
+•Branches: feature/{short-name} only; no direct commits to main.
+•PRs: Peer review within team; PR must be green before merge.
+•Docs: Keep README.md and .env.example current with each change.
+7 Fresh-Clone Validation (Required)
+1. Clone fresh; cp .env.example .env; set required secrets (DB, Gemini, EMBEDDING API URL).
+2. docker-compose up -d (pgvector DB & embed-api services).
+3. pnpm install; pnpm db:migrate; optional pnpm db:seed.
+4. pnpm dev → visit /healthz, /version.
+8 Deliverables
+8.1  Working Application
+•pgvector-backed RAG with ingestion, retrieval, and context-grounded answers.
+•Streaming chat, DB-stored chat history, and tree-structured forks.
+•Python embedding service running as a container.
+•Markdown rendering and syntax highlighting in chat responses.
+•Clean, accessible UI with polished chat and history UX.
+8.2 §Repository
+•Public repo with green status.
+•Up-to-date README.md and .env.example.
+•Migrations committed; no manual DB steps required.
+8.3 Presentation & Demo
+•10 minutes: RAG architecture, pgvector schema, ingestion flow, Python embedding API,
+retrieval demo with citations, Markdown/code rendering, tree history, lessons learned.
+9 Success Criteria
+✓pgvector container in Docker Compose; migrations succeed.
+✓Python embedding service integrated and working.
+✓Text file ingestion required; PDF ingestion if extension completed.
+✓Context-grounded answers with citations shown in chat.
+✓Streaming responses, DB chat history, and tree forks all functional.
+3
+✓Markdown + syntax highlighting in chat messages.
+✓Fresh-clone validation passes.
+Deliver a pgvector-powered RAG app with a Python embedding backend and a clean UI. Aim
+for production quality. Ask on Slack if blocked.
+4

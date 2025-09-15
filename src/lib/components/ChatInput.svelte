@@ -3,11 +3,15 @@
   
   export let disabled: boolean = false;
   export let placeholder: string = 'Type your message...';
+  export let value: string = '';
   
   const dispatch = createEventDispatcher();
   
-  let message = '';
+  let message = value;
   let textareaElement: HTMLTextAreaElement;
+  
+  // Update external value when internal message changes
+  $: value = message;
   
   function handleSubmit() {
     if (message.trim() && !disabled) {

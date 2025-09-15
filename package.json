@@ -47,10 +47,12 @@
 		"vite-plugin-devtools-json": "^1.0.0"
 	},
 	"dependencies": {
+		"@ai-sdk/google": "^2.0.13",
 		"@auth/drizzle-adapter": "^1.10.0",
 		"@auth/sveltekit": "^1.10.0",
 		"@google/generative-ai": "^0.24.1",
 		"@types/nodemailer": "^7.0.1",
+		"ai": "^5.0.40",
 		"bcrypt": "^6.0.0",
 		"dotenv": "^17.2.1",
 		"drizzle-orm": "^0.40.0",

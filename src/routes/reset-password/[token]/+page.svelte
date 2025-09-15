@@ -1,7 +1,6 @@
 <script lang="ts">
-	import type { ActionData, PageData } from './$types';
+	import type { ActionData } from './$types';
 
-	export let data: PageData;
 	export let form: ActionData;
 
 	let showPassword = false;
@@ -63,7 +62,7 @@
 							type={showPassword ? 'text' : 'password'}
 							autocomplete="new-password"
 							required
-							value={form?.newPassword ?? ''}
+							value={(form as any)?.newPassword ?? ''}
 							class="block w-full pl-10 pr-12 py-3 bg-slate-700/50 border border-slate-600 rounded-xl text-white placeholder-gray-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20 transition-all duration-200 backdrop-blur-sm"
 							placeholder="Enter your new password"
 						/>
@@ -71,6 +70,7 @@
 							type="button"
 							class="absolute inset-y-0 right-0 pr-3 flex items-center"
 							on:click={() => showPassword = !showPassword}
+							aria-label={showPassword ? 'Hide password' : 'Show password'}
 						>
 							{#if showPassword}
 								<svg class="h-5 w-5 text-gray-400 hover:text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -84,8 +84,8 @@
 							{/if}
 						</button>
 					</div>
-					{#if form?.fieldErrors?.newPassword}
-						<p class="mt-2 text-sm text-red-400">{form.fieldErrors.newPassword}</p>
+					{#if (form as any)?.fieldErrors?.newPassword}
+						<p class="mt-2 text-sm text-red-400">{(form as any).fieldErrors?.newPassword}</p>
 					{/if}
 				</div>
 
@@ -106,7 +106,7 @@
 							type={showConfirmPassword ? 'text' : 'password'}
 							autocomplete="new-password"
 							required
-							value={form?.confirmPassword ?? ''}
+							value={(form as any)?.confirmPassword ?? ''}
 							class="block w-full pl-10 pr-12 py-3 bg-slate-700/50 border border-slate-600 rounded-xl text-white placeholder-gray-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20 transition-all duration-200 backdrop-blur-sm"
 							placeholder="Confirm your new password"
 						/>
@@ -114,6 +114,7 @@
 							type="button"
 							class="absolute inset-y-0 right-0 pr-3 flex items-center"
 							on:click={() => showConfirmPassword = !showConfirmPassword}
+							aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
 						>
 							{#if showConfirmPassword}
 								<svg class="h-5 w-5 text-gray-400 hover:text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -127,8 +128,8 @@
 							{/if}
 						</button>
 					</div>
-					{#if form?.fieldErrors?.confirmPassword}
-						<p class="mt-2 text-sm text-red-400">{form.fieldErrors.confirmPassword}</p>
+					{#if (form as any)?.fieldErrors?.confirmPassword}
+						<p class="mt-2 text-sm text-red-400">{(form as any).fieldErrors?.confirmPassword}</p>
 					{/if}
 				</div>
 
@@ -161,21 +162,12 @@
 				<div>
 					<button
 						type="submit"
-						class="group relative flex w-full justify-center items-center rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 px-6 py-3 text-sm font-semibold text-white hover:from-purple-700 hover:to-pink-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 transition-all duration-200 shadow-lg hover:shadow-purple-500/25 disabled:opacity-50 disabled:cursor-not-allowed"
-						disabled={form?.submitting}
+						class="group relative flex w-full justify-center items-center rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 px-6 py-3 text-sm font-semibold text-white hover:from-purple-700 hover:to-pink-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 transition-all duration-200 shadow-lg hover:shadow-purple-500/25 disabled:opacity-50 disabled:cursor-not-allowed"
 					>
-						{#if form?.submitting}
-							<svg class="w-5 h-5 mr-2 animate-spin" fill="none" viewBox="0 0 24 24">
-								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-								<path class="opacity-75" fill="currentColor" d="m4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-							</svg>
-							Updating Password...
-						{:else}
-							<svg class="w-5 h-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-							</svg>
-							Update Password
-						{/if}
+						<svg class="w-5 h-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+						</svg>
+						Update Password
 					</button>
 				</div>
 			</form>

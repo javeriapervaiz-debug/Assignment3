@@ -1,20 +1,34 @@
 <script lang="ts">
   import { onMount, afterUpdate } from 'svelte';
+  import type { CoreMessage } from 'ai';
   import ChatMessage from './ChatMessage.svelte';
   import ChatInput from './ChatInput.svelte';
   import ChatSessionManager from './ChatSessionManager.svelte';
   
   export let initialMessages: any[] = [];
   export let showSessionManager: boolean = true;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  export let sessionId: string | null = null;
+  export let messageBranches: Map<string, any[]> = new Map();
   
   let messagesContainer: HTMLDivElement;
   let isAtBottom = true;
   let currentSessionId: string | null = null;
   let sessions: any[] = [];
   let sessionsLoading = false;
-  let messages: any[] = [...initialMessages];
+  // Ensure all messages have unique IDs
+  let messages: any[] = [...initialMessages].map(msg => ({
+    ...msg,
+    id: msg.id || crypto.randomUUID()
+  }));
   let isLoading = false;
   let error: string | null = null;
+  let input = '';
+  
+  // Tree structure state
+  let currentBranchIndex: Map<string, number> = new Map();
+  let editingMessageId: string | null = null;
+  let regeneratingMessageId: string | null = null;
   
   // Auto-scroll to bottom when new messages arrive
   function scrollToBottom() {
@@ -52,6 +66,7 @@
     }
     
     if (message) {
+      input = message;
       handleSendMessage(message);
     }
   }
@@ -62,13 +77,20 @@
     handleSendMessage(message);
   }
   
-  // Send message to API
+  // Custom submit handler to include sessionId
+  function handleCustomSubmit(event: Event) {
+    event.preventDefault();
+    if (!input.trim() || isLoading) return;
+    handleSendMessage(input);
+  }
+  
+  // Send message with streaming - FIXED REACTIVITY BUG
   async function handleSendMessage(content: string) {
     if (!content.trim() || isLoading) return;
     
     // Add user message to messages
     const userMessage = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(), // Use crypto.randomUUID for better uniqueness
       role: 'user',
       content: content.trim()
     };
@@ -77,6 +99,17 @@
     isLoading = true;
     error = null;
     
+    // Add placeholder for assistant message
+    const assistantMessageId = crypto.randomUUID();
+    let assistantMessage = {
+      id: assistantMessageId,
+      role: 'assistant',
+      content: ''
+    };
+    
+    messages = [...messages, assistantMessage];
+    input = ''; // Clear input
+    
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
@@ -84,7 +117,7 @@
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          messages: messages,
+          messages: messages.slice(0, -1), // Exclude the placeholder assistant message
           sessionId: currentSessionId
         })
       });
@@ -94,30 +127,50 @@
         throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
       }
       
-      // Get the JSON response
-      const data = await response.json();
-      
-      if (data.error) {
-        throw new Error(data.error);
+      // Handle streaming response
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
       }
       
-      // Add assistant message with the response
-      const assistantMessage = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: data.response || 'Sorry, I couldn\'t generate a response.'
-      };
+      const decoder = new TextDecoder();
+      let assistantContent = '';
       
-      messages = [...messages, assistantMessage];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        const chunk = decoder.decode(value);
+        const lines = chunk.split('\n');
+        
+        for (const line of lines) {
+          if (line.startsWith('0:')) {
+            const content = line.slice(2);
+            assistantContent += content;
+            
+            // FIX: Create new messages array instead of mutating
+            // This ensures Svelte detects the change and triggers reactivity
+            messages = messages.map(msg => 
+              msg.id === assistantMessageId 
+                ? { ...msg, content: assistantContent }
+                : msg
+            );
+          }
+        }
+      }
       
-      // Update current session ID if provided
-      if (data.sessionId) {
-        currentSessionId = data.sessionId;
+      // Update current session ID from response headers if available
+      const sessionIdHeader = response.headers.get('X-Session-ID');
+      if (sessionIdHeader) {
+        currentSessionId = sessionIdHeader;
       }
       
     } catch (err) {
       console.error('Chat error:', err);
       error = err instanceof Error ? err.message : 'An error occurred';
+      
+      // Remove the placeholder assistant message on error
+      messages = messages.filter(msg => msg.id !== assistantMessageId);
     } finally {
       isLoading = false;
     }
@@ -219,10 +272,214 @@
     }
   }
   
-  onMount(() => {
+  // Handle editing a message
+  async function handleEditMessage(messageId: string, newContent: string) {
+    if (!currentSessionId) return;
+    
+    editingMessageId = messageId;
+    error = null;
+    let assistantMessage: { id: string; role: string; content: string } | null = null;
+    
+    try {
+      const response = await fetch('/api/chat/edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messageId,
+          newContent,
+          sessionId: currentSessionId
+        })
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
+      }
+      
+      // Handle streaming response for the new branch
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
+      }
+      
+      const decoder = new TextDecoder();
+      let assistantContent = '';
+      
+      // Find the user message and update it
+      messages = messages.map(msg => 
+        msg.id === messageId 
+          ? { ...msg, content: newContent }
+          : msg
+      );
+      
+      // Add new assistant message placeholder
+      assistantMessage = {
+        id: (Date.now() + 1).toString(),
+        role: 'assistant',
+        content: ''
+      };
+      
+      messages = [...messages, assistantMessage];
+      
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        const chunk = decoder.decode(value);
+        const lines = chunk.split('\n');
+        
+        for (const line of lines) {
+          if (line.startsWith('0:')) {
+            const content = line.slice(2);
+            assistantContent += content;
+            
+            // Update the assistant message content
+            if (assistantMessage) {
+              messages = messages.map(msg => 
+                msg.id === assistantMessage!.id 
+                  ? { ...msg, content: assistantContent }
+                  : msg
+              );
+            }
+          }
+        }
+      }
+      
+    } catch (err) {
+      console.error('Edit message error:', err);
+      error = err instanceof Error ? err.message : 'An error occurred while editing the message';
+      
+      // Remove the placeholder assistant message on error
+      if (assistantMessage) {
+        messages = messages.filter(msg => msg.id !== assistantMessage!.id);
+      }
+    } finally {
+      editingMessageId = null;
+    }
+  }
+  
+  // Handle regenerating a message
+  async function handleRegenerateMessage(messageId: string) {
+    if (!currentSessionId) return;
+    
+    regeneratingMessageId = messageId;
+    error = null;
+    
+    try {
+      const response = await fetch('/api/chat/regenerate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messageId,
+          sessionId: currentSessionId
+        })
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
+      }
+      
+      // Handle streaming response for the new branch
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
+      }
+      
+      const decoder = new TextDecoder();
+      let assistantContent = '';
+      
+      // Find the assistant message and update it
+      const messageIndex = messages.findIndex(msg => msg.id === messageId);
+      if (messageIndex !== -1) {
+        // Clear the existing content and show loading
+        messages[messageIndex] = { ...messages[messageIndex], content: '' };
+        messages = [...messages];
+      }
+      
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        const chunk = decoder.decode(value);
+        const lines = chunk.split('\n');
+        
+        for (const line of lines) {
+          if (line.startsWith('0:')) {
+            const content = line.slice(2);
+            assistantContent += content;
+            
+            // Update the assistant message content
+            messages = messages.map(msg => 
+              msg.id === messageId 
+                ? { ...msg, content: assistantContent }
+                : msg
+            );
+          }
+        }
+      }
+      
+    } catch (err) {
+      console.error('Regenerate message error:', err);
+      error = err instanceof Error ? err.message : 'An error occurred while regenerating the message';
+    } finally {
+      regeneratingMessageId = null;
+    }
+  }
+  
+  // Handle branch change for a specific message
+  function handleBranchChange(messageId: string, branchIndex: number) {
+    currentBranchIndex.set(messageId, branchIndex);
+    currentBranchIndex = new Map(currentBranchIndex);
+    
+    // Update the message content based on the selected branch
+    const branches = messageBranches.get(messageId);
+    if (branches && branches[branchIndex]) {
+      messages = messages.map(msg => 
+        msg.id === messageId 
+          ? { ...msg, content: branches[branchIndex].content }
+          : msg
+      );
+    }
+  }
+  
+  onMount(async () => {
+    // Set current session ID from prop if provided
+    if (sessionId) {
+      currentSessionId = sessionId;
+    }
+    
+    // Don't reinitialize messages if they're already set from props
+    // They were already initialized in the script section
+    
+    // Initialize message branches from prop
+    messageBranches = new Map(messageBranches);
+    
     scrollToBottom();
-    loadSessions();
+    await loadSessions();
   });
+  
+  // Update currentSessionId when sessionId prop changes
+  $: if (sessionId && sessionId !== currentSessionId) {
+    currentSessionId = sessionId;
+  }
+  
+  // React to initialMessages prop changes (for session switching)
+  $: if (initialMessages && initialMessages.length !== messages.length) {
+    // Only update if this looks like a session switch (different message count)
+    // Don't update during active streaming (when we're just adding messages)
+    if (!isLoading) {
+      messages = [...initialMessages].map(msg => ({
+        ...msg,
+        id: msg.id || crypto.randomUUID()
+      }));
+    }
+  }
+  
+  // Watch for messages changes to scroll to bottom
+  $: if (messages) {
+    setTimeout(scrollToBottom, 50);
+  }
   
   afterUpdate(() => {
     scrollToBottom();
@@ -284,7 +541,7 @@
       on:scroll={handleScroll}
       class="flex-1 overflow-y-auto p-4 space-y-4 chat-messages"
     >
-      {#if messages.length === 0}
+        {#if messages.length === 0}
         <!-- Welcome Message -->
         <div class="text-center py-12">
           <div class="max-w-md mx-auto">
@@ -306,7 +563,17 @@
         </div>
       {:else}
         {#each messages as message (message.id)}
-          <ChatMessage {message} />
+          <ChatMessage 
+            {message} 
+            onEdit={handleEditMessage}
+            onRegenerate={handleRegenerateMessage}
+            isEditing={editingMessageId === message.id}
+            isRegenerating={regeneratingMessageId === message.id}
+            currentBranch={currentBranchIndex.get(message.id) || 0}
+            totalBranches={(messageBranches.get(message.id) || []).length || 1}
+            onBranchChange={(branchIndex) => handleBranchChange(message.id, branchIndex)}
+            isLoading={isLoading && message.role === 'assistant' && message === messages[messages.length - 1]}
+          />
         {/each}
       {/if}
       
@@ -337,11 +604,14 @@
   
     <!-- Chat Input -->
     <div class="flex-shrink-0 p-4">
-      <ChatInput 
-        disabled={isLoading}
-        on:send={handleSend}
-        on:quick-action={handleQuickAction}
-      />
+      <form on:submit={handleCustomSubmit}>
+        <ChatInput 
+          disabled={isLoading}
+          on:send={handleSend}
+          on:quick-action={handleQuickAction}
+          bind:value={input}
+        />
+      </form>
     </div>
   </div>
 </div>

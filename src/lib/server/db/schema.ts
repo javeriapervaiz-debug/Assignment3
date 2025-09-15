@@ -91,6 +91,8 @@ import {
 	sessionId: uuid('session_id')
 	  .notNull()
 	  .references(() => chatSessions.id, { onDelete: 'cascade' }),
+	parentId: uuid('parent_id')
+	  .references(() => chatMessages.id, { onDelete: 'cascade' }),
 	role: messageRoleEnum('role').notNull(),
 	content: text('content').notNull(),
 	tokens: integer('tokens').default(0),

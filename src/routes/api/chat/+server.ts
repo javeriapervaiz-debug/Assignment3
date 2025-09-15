@@ -1,4 +1,5 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { streamText } from 'ai';
 import { 
   getOrCreateActiveSession, 
   saveChatMessage, 
@@ -35,9 +36,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       );
     }
 
-    // Initialize the Google AI provider
-    const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-
     // Authenticate user
     console.log('Authenticating user...');
     const session = await locals.auth();
@@ -59,11 +57,46 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     }
 
     const { messages, sessionId } = await request.json();
+    
+    // Debug: Log received data
+    console.log('Received messages:', JSON.stringify(messages, null, 2));
+    console.log('Received sessionId:', sessionId);
+    console.log('Messages type:', typeof messages);
+    console.log('Messages isArray:', Array.isArray(messages));
 
     // Validate input
     if (!messages || !Array.isArray(messages)) {
+      console.error('Invalid messages format:', { messages, sessionId, type: typeof messages });
       return new Response(
         JSON.stringify({ error: 'Invalid messages format' }),
+        { 
+          status: 400,
+          headers: { 'Content-Type': 'application/json' }
+        }
+      );
+    }
+
+    // Validate each message in the array
+    const validMessages = messages.filter(msg => 
+      msg && 
+      typeof msg === 'object' && 
+      typeof msg.role === 'string' && 
+      typeof msg.content === 'string'
+    );
+
+    // Filter out empty assistant messages that are placeholders from useChat hook
+    const filteredMessages = validMessages.filter(msg => 
+      !(msg.role === 'assistant' && msg.content === '')
+    );
+
+    console.log('Original messages count:', messages.length);
+    console.log('Valid messages count:', validMessages.length);
+    console.log('Filtered messages count (after removing empty assistant):', filteredMessages.length);
+
+    if (filteredMessages.length === 0) {
+      console.error('No valid messages found in array');
+      return new Response(
+        JSON.stringify({ error: 'No valid messages found' }),
         { 
           status: 400,
           headers: { 'Content-Type': 'application/json' }
@@ -76,10 +109,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     let chatSession;
     if (sessionId) {
       // Try to get existing session
+      console.log('Looking for existing session:', sessionId);
       const existingSession = await getChatSession(sessionId, session.user.id);
-      chatSession = existingSession || await getOrCreateActiveSession(session.user.id);
+      if (existingSession) {
+        console.log('Found existing session:', existingSession.id);
+        chatSession = existingSession;
+      } else {
+        console.log('Session not found, creating new one');
+        chatSession = await getOrCreateActiveSession(session.user.id);
+      }
     } else {
       // Create new session
+      console.log('No sessionId provided, creating new session');
       chatSession = await getOrCreateActiveSession(session.user.id);
     }
     console.log('Chat session:', {
@@ -89,7 +130,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     });
 
     // Get the last user message
-    const lastMessage = messages[messages.length - 1];
+    const lastMessage = filteredMessages[filteredMessages.length - 1];
     if (lastMessage?.role === 'user') {
       // Save user message to database
       await saveChatMessage(
@@ -100,14 +141,34 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     }
 
     // Load previous messages from database if this is a new session
-    let allMessages = messages;
-    if (messages.length === 1) {
+    let allMessages = filteredMessages;
+    if (filteredMessages.length === 1) {
+      console.log('Loading previous messages from database for session:', chatSession.id);
       const dbMessages = await getChatMessages(chatSession.id);
-      const previousMessages = convertToAIMessages(dbMessages);
-      allMessages = [...previousMessages, ...messages];
+      console.log('DB messages retrieved:', dbMessages);
+      
+      // Ensure dbMessages is a valid array before converting
+      if (Array.isArray(dbMessages) && dbMessages.length > 0) {
+        const previousMessages = convertToAIMessages(dbMessages);
+        console.log('Converted previous messages:', previousMessages);
+        
+        // Ensure previousMessages is a valid array
+        if (Array.isArray(previousMessages) && previousMessages.length > 0) {
+          allMessages = [...previousMessages, ...filteredMessages];
+          console.log('Combined messages with history');
+        } else {
+          console.warn('convertToAIMessages returned invalid data, using only current messages');
+          allMessages = filteredMessages;
+        }
+      } else {
+        console.log('No previous messages found in database, using only current messages');
+        allMessages = filteredMessages;
+      }
     }
 
-    // Prepare messages for Gemini
+    console.log('Final allMessages before sending to AI:', allMessages);
+
+    // System message
     const systemMessage = `You are a helpful AI assistant for an authentication platform. 
     You can help users with:
     - General questions about the platform
@@ -119,52 +180,56 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     Be professional, helpful, and concise in your responses. 
     If you don't know something specific about the platform, say so and suggest contacting support.`;
 
-    // Convert messages to Gemini format
-    const geminiMessages = allMessages.map(msg => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.content }]
-    }));
+    // Validate allMessages before processing
+    if (!Array.isArray(allMessages)) {
+      console.error('allMessages is not an array:', allMessages);
+      throw new Error('Invalid messages array format');
+    }
 
-    // Add system message as first user message
-    geminiMessages.unshift({
-      role: 'user',
-      parts: [{ text: systemMessage }]
-    });
-
-    console.log('Calling Gemini API...');
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-
-    // Generate response
-    console.log('Generating content with', geminiMessages.length, 'messages');
-    console.log('Gemini messages structure:', JSON.stringify(geminiMessages, null, 2));
+    // Convert messages to AI SDK format manually to avoid conversion issues
+    const coreMessages = [
+      { role: 'system' as const, content: systemMessage },
+      ...allMessages.map(msg => ({
+        role: msg.role as 'user' | 'assistant' | 'system',
+        content: String(msg.content)
+      }))
+    ];
     
-    const result = await model.generateContent({
-      contents: geminiMessages
+    console.log('Core messages created:', JSON.stringify(coreMessages, null, 2));
+
+    console.log('Calling Gemini API with streaming...');
+    
+    // Create Google AI provider
+    const googleAI = createGoogleGenerativeAI({
+      apiKey: GEMINI_API_KEY,
+    });
+    
+    // Create streaming response
+    const result = await streamText({
+      model: googleAI('gemini-1.5-flash'),
+      messages: coreMessages,
+      onFinish: async (result) => {
+        // Save the complete AI response to database after streaming is finished
+        console.log('Streaming finished, saving to database...');
+        try {
+          await saveChatMessage(
+            chatSession.id,
+            'assistant',
+            result.text
+          );
+          console.log('AI response saved to database');
+        } catch (error) {
+          console.error('Error saving AI response to database:', error);
+        }
+      }
     });
 
-    console.log('Got response from Gemini');
-    const response = await result.response;
-    const aiResponseText = response.text();
-    console.log('AI response length:', aiResponseText.length);
-
-    // Save AI response to database
-    await saveChatMessage(
-      chatSession.id,
-      'assistant',
-      aiResponseText
-    );
-
-    // Return simple JSON response
-    return new Response(
-      JSON.stringify({ 
-        response: aiResponseText,
-        sessionId: chatSession.id
-      }),
-      { 
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
+    // Return the streaming response
+    return result.toTextStreamResponse({
+      headers: {
+        'X-Session-ID': chatSession.id,
       }
-    );
+    });
 
   } catch (error) {
     console.error('Chat API error:', error);
